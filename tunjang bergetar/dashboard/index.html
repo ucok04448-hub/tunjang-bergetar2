@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RAILSAFE-EH | Sistem Pemantauan Pintar Deteksi Obstacle Rel Kereta Api</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- HEADER -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M4 19h16M6 15l2-10h8l2 10M8 15v4M16 15v4M9 11h6M9.5 7h5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">RAILSAFE-EH <span class="tag-pill">IoT Smart Monitor</span></div>
+          <p class="brand-subtitle">
+            Development of a Railway Obstacle Detection System Powered by an Integrated Vibration Energy Harvester for Enhanced Railway Safety
+          </p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div id="connBadge" class="conn-badge offline" title="Status koneksi ke server backend">
+          <span class="dot"></span>
+          <span id="connText">Mode Simulasi Lokal</span>
+        </div>
+        <button id="btnSound" class="btn btn-ghost" type="button" title="Aktifkan/Matikan alarm suara saat status BAHAYA">
+          🔔 Alarm: <span id="soundState">ON</span>
+        </button>
+        <button id="btnExportCsv" class="btn btn-primary" type="button">
+          ⬇ Export Log CSV
+        </button>
+        <div class="clock-box" id="liveClock">--:--:-- WIB</div>
+      </div>
+    </header>
+
+    <!-- GLOBAL ALERT BANNER (3 PERINGATAN) -->
+    <section id="alertBanner" class="alert-banner status-normal">
+      <div class="alert-banner-left">
+        <div class="status-orb"></div>
+        <div>
+          <div class="alert-kicker">STATUS PERINGATAN SISTEM</div>
+          <div class="alert-headline">
+            <span id="globalStatusBadge" class="status-pill status-normal">NORMAL</span>
+            <span id="globalStatusDesc">Jalur rel aman & stabil. Transmitter dalam mode hemat daya (Sleep).</span>
+          </div>
+        </div>
+      </div>
+      <div class="alert-banner-right">
+        <div class="threshold-legend">
+          <span class="leg normal">● Normal (&lt; 2.0°)</span>
+          <span class="leg waspada">● Waspada (2.0° – 4.9°)</span>
+          <span class="leg bahaya">● Bahaya (≥ 5.0°)</span>
+        </div>
+        <button id="btnAck" class="btn btn-ack hidden" type="button">✓ Konfirmasi Peringatan</button>
+      </div>
+    </section>
+
+    <!-- HARDWARE COMPONENT PIPELINE FLOW -->
+    <section class="card pipeline-card">
+      <div class="card-header">
+        <div>
+          <h2>Arsitektur Aliran Komponen IoT (Event-Driven Ultra-Hemat Daya)</h2>
+          <p class="muted">Transmisi data oleh Transmitter Module hanya aktif saat Accelerometer mendeteksi perubahan kemiringan (Δ ≥ Deadband)</p>
+        </div>
+        <div class="tx-live-indicator" id="txPulseBadge">
+          <span class="dot"></span>
+          <span id="txPulseText">Transmitter STANDBY (0 mA)</span>
+        </div>
+      </div>
+
+      <div class="pipeline-grid">
+        <!-- 1. Energy Harvester -->
+        <div class="pipe-node" id="pipeHarvester">
+          <div class="pipe-step">1. ENERGY HARVESTER</div>
+          <div class="pipe-title">Vibration Harvester</div>
+          <div class="pipe-metric"><span id="valHarvestPower">14.2</span> <small>mW</small></div>
+          <div class="pipe-sub" id="subHarvester">Panen getaran rel aktif</div>
+        </div>
+
+        <div class="pipe-arrow" id="arrow1">➔</div>
+
+        <!-- 2. Superkapasitor -->
+        <div class="pipe-node" id="pipeSupercap">
+          <div class="pipe-step">2. SUPERKAPASITOR</div>
+          <div class="pipe-title">Penyimpan Daya</div>
+          <div class="pipe-metric"><span id="valVcap">4.35</span> <small>V</small></div>
+          <div class="cap-bar-wrap">
+            <div class="cap-bar-fill" id="capBarFill" style="width: 79%"></div>
+          </div>
+          <div class="pipe-sub" id="subSupercap">Kapasitas 79% (Aman)</div>
+        </div>
+
+        <div class="pipe-arrow" id="arrow2">➔</div>
+
+        <!-- 3. Mikrokontroler -->
+        <div class="pipe-node" id="pipeMcu">
+          <div class="pipe-step">3. MIKROKONTROLER</div>
+          <div class="pipe-title">ESP32 Ultra-Low-Power</div>
+          <div class="pipe-metric"><span id="valMcuMode">SLEEP</span></div>
+          <div class="pipe-sub" id="subMcu">Wake-on-Motion / 10s RTC</div>
+        </div>
+
+        <div class="pipe-arrow" id="arrow3">➔</div>
+
+        <!-- 4. Accelerometer -->
+        <div class="pipe-node" id="pipeAccel">
+          <div class="pipe-step">4. ACCELEROMETER</div>
+          <div class="pipe-title">MPU6050 Kemiringan</div>
+          <div class="pipe-metric"><span id="valDeltaTilt">0.15</span><small>° Δ</small></div>
+          <div class="pipe-sub" id="subAccel">Pitch: 0.10° | Roll: -0.11°</div>
+        </div>
+
+        <div class="pipe-arrow" id="arrow4">➔</div>
+
+        <!-- 5. Transmitter Module -->
+        <div class="pipe-node" id="pipeTx">
+          <div class="pipe-step">5. TRANSMITTER MODULE</div>
+          <div class="pipe-title">LoRa / Wi-Fi RF</div>
+          <div class="pipe-metric"><span id="valTxState">OFF</span></div>
+          <div class="pipe-sub" id="subTx">Terkirim hanya jika Δ ≥ 0.75°</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- NODE SELECTOR + KPI POWER SAVING -->
+    <section class="grid-2">
+      <!-- TRACK SECTORS / NODES -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Pemantauan Sektor Jalur Rel</h2>
+            <p class="muted">Pilih node sensor untuk melihat detail kemiringan & riwayat energi</p>
+          </div>
+        </div>
+        <div id="nodeCards" class="node-list"></div>
+      </div>
+
+      <!-- POWER SAVING ANALYTICS -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Efisiensi Daya (Transmit-on-Tilt-Change)</h2>
+            <p class="muted">Perbandingan pembacaan sensor vs pengiriman paket RF aktual</p>
+          </div>
+        </div>
+        <div class="kpi-grid">
+          <div class="kpi-box">
+            <span class="kpi-label">Total Siklus Cek</span>
+            <strong class="kpi-val" id="kpiTotalCycles">0</strong>
+            <span class="kpi-note">Bangun & baca accelerometer</span>
+          </div>
+          <div class="kpi-box accent-blue">
+            <span class="kpi-label">Transmisi Terkirim</span>
+            <strong class="kpi-val" id="kpiTxSent">0</strong>
+            <span class="kpi-note">Saat Δ kemiringan berubah</span>
+          </div>
+          <div class="kpi-box accent-green">
+            <span class="kpi-label">Transmisi Dihemat</span>
+            <strong class="kpi-val" id="kpiTxSaved">0</strong>
+            <span class="kpi-note">TX dimatikan (0 mA radio)</span>
+          </div>
+          <div class="kpi-box accent-emerald">
+            <span class="kpi-label">Efisiensi Penghematan</span>
+            <strong class="kpi-val" id="kpiPowerSavedPct">0%</strong>
+            <span class="kpi-note">Pengurangan beban radio</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VISUALIZER GAUGE + REAL-TIME CHARTS -->
+    <section class="grid-main">
+      <!-- RAIL TRACK TILT GAUGE -->
+      <div class="card gauge-card">
+        <div class="card-header">
+          <div>
+            <h2>Visualisasi Kemiringan Rel & Deteksi Obstacle</h2>
+            <p class="muted" id="selectedNodeTitle">RAIL-NODE-01 (KM 12+400 Sektor A)</p>
+          </div>
+          <span id="nodeStatusPill" class="status-pill status-normal">NORMAL</span>
+        </div>
+
+        <div class="rail-svg-wrap">
+          <svg id="railGaugeSvg" viewBox="0 0 360 230" class="rail-svg">
+            <!-- Threshold Arc -->
+            <path d="M 50 175 A 130 130 0 0 1 310 175" fill="none" stroke="#1e293b" stroke-width="14" stroke-linecap="round"/>
+            <path d="M 50 175 A 130 130 0 0 1 115 62" fill="none" stroke="#ef4444" stroke-width="6" stroke-opacity="0.45"/>
+            <path d="M 115 62 A 130 130 0 0 1 155 47" fill="none" stroke="#f59e0b" stroke-width="6" stroke-opacity="0.55"/>
+            <path d="M 155 47 A 130 130 0 0 1 205 47" fill="none" stroke="#10b981" stroke-width="6" stroke-opacity="0.65"/>
+            <path d="M 205 47 A 130 130 0 0 1 245 62" fill="none" stroke="#f59e0b" stroke-width="6" stroke-opacity="0.55"/>
+            <path d="M 245 62 A 130 130 0 0 1 310 175" fill="none" stroke="#ef4444" stroke-width="6" stroke-opacity="0.45"/>
+
+            <!-- Ground Reference Line -->
+            <line x1="35" y1="175" x2="325" y2="175" stroke="#334155" stroke-dasharray="5 5" stroke-width="1.5"/>
+
+            <!-- Rotating Rail Track Assembly -->
+            <g id="railAssembly" transform="rotate(0 180 175)">
+              <!-- Sleeper / Bantalan Rel -->
+              <rect x="90" y="166" width="180" height="16" rx="3" fill="#475569" stroke="#94a3b8" stroke-width="1.5"/>
+              <!-- Left Rail Profile -->
+              <rect x="115" y="138" width="18" height="28" rx="2" fill="#cbd5e1"/>
+              <rect x="110" y="133" width="28" height="6" rx="2" fill="#f8fafc"/>
+              <!-- Right Rail Profile -->
+              <rect x="227" y="138" width="18" height="28" rx="2" fill="#cbd5e1"/>
+              <rect x="222" y="133" width="28" height="6" rx="2" fill="#f8fafc"/>
+              <!-- Energy Harvester Sensor Box on Sleeper -->
+              <rect x="160" y="150" width="40" height="16" rx="3" fill="#0ea5e9" stroke="#bae6fd" stroke-width="1.2"/>
+              <text x="180" y="161" text-anchor="middle" font-size="8" fill="#0f172a" font-weight="bold">EH+MCU</text>
+              <!-- Obstacle Indicator (Visible in BAHAYA) -->
+              <g id="obstacleMarker" opacity="0">
+                <polygon points="180,92 158,132 202,132" fill="#ef4444" stroke="#fecaca" stroke-width="1.5"/>
+                <text x="180" y="124" text-anchor="middle" font-size="16" fill="#fff" font-weight="bold">!</text>
+              </g>
+            </g>
+
+            <!-- Angle Readout -->
+            <text id="svgAngleText" x="180" y="210" text-anchor="middle" fill="#f8fafc" font-size="18" font-weight="700">Δ 0.00°</text>
+          </svg>
+        </div>
+
+        <div class="gauge-stats">
+          <div><span>Pitch</span><strong id="detailPitch">0.00°</strong></div>
+          <div><span>Roll</span><strong id="detailRoll">0.00°</strong></div>
+          <div><span>Deviasi (Δ)</span><strong id="detailDelta">0.00°</strong></div>
+          <div><span>Terakhir TX</span><strong id="detailLastTx">-</strong></div>
+        </div>
+      </div>
+
+      <!-- REAL-TIME DUAL CHART -->
+      <div class="card chart-card">
+        <div class="card-header">
+          <div>
+            <h2>Grafik Pemantauan Real-Time (Kemiringan & Tegangan Superkapasitor)</h2>
+            <p class="muted">Titik terang menandakan paket data benar-benar ditransmisikan saat terjadi perubahan kemiringan</p>
+          </div>
+        </div>
+        <div class="canvas-stack">
+          <div class="canvas-box">
+            <div class="canvas-label">Deviasi Kemiringan Δ (°) — Ambang Waspada (2°) &amp; Bahaya (5°)</div>
+            <canvas id="tiltChart" width="760" height="165"></canvas>
+          </div>
+          <div class="canvas-box">
+            <div class="canvas-label">Tegangan Superkapasitor (V_cap) — Panen Getaran vs Konsumsi TX</div>
+            <canvas id="vcapChart" width="760" height="135"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- HARDWARE SIMULATOR PANEL -->
+    <section class="card simulator-card">
+      <div class="card-header">
+        <div>
+          <h2>Simulator Node Hardware &amp; Uji Hemat Daya</h2>
+          <p class="muted">Ubah kemiringan secara langsung untuk melihat kapan Transmitter aktif dan kapan Transmitter diam (hemat daya)</p>
+        </div>
+        <div class="sim-controls-inline">
+          <label class="toggle-wrap">
+            <input type="checkbox" id="simAutoTick" checked />
+            <span>Simulasi Sensor Periodik (tiap 2 dtk)</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="sim-grid">
+        <div class="sim-slider-box">
+          <div class="slider-top">
+            <label for="simPitchSlider">Simulasi Kemiringan Pitch Rel (°)</label>
+            <strong id="simPitchVal">0.00°</strong>
+          </div>
+          <input type="range" id="simPitchSlider" min="-10" max="10" step="0.1" value="0" />
+
+          <div class="slider-top">
+            <label for="simRollSlider">Simulasi Kemiringan Roll Rel (°)</label>
+            <strong id="simRollVal">0.00°</strong>
+          </div>
+          <input type="range" id="simRollSlider" min="-10" max="10" step="0.1" value="0" />
+        </div>
+
+        <div class="sim-slider-box">
+          <div class="slider-top">
+            <label for="simVibSlider">Intensitas Getaran Rel -> Energy Harvester</label>
+            <strong id="simVibVal">Sedang (14 mW)</strong>
+          </div>
+          <input type="range" id="simVibSlider" min="0" max="30" step="1" value="14" />
+
+          <div class="slider-top">
+            <label for="simDeadbandSlider">Deadband Perubahan Kemiringan (Hemat Daya)</label>
+            <strong id="simDeadbandVal">0.75°</strong>
+          </div>
+          <input type="range" id="simDeadbandSlider" min="0.2" max="2.0" step="0.05" value="0.75" />
+        </div>
+
+        <div class="sim-presets">
+          <div class="presets-title">Skenario Uji Cepat:</div>
+          <div class="preset-btns">
+            <button type="button" class="btn btn-preset normal" data-pitch="0.2" data-roll="-0.1" data-vib="18">
+              🚆 Kereta Melintas Normal (Δ 0.2°)
+            </button>
+            <button type="button" class="btn btn-preset subtle" data-pitch="0.4" data-roll="0.2" data-vib="16">
+              🔋 Perubahan Kecil (&lt; Deadband, Tanpa TX)
+            </button>
+            <button type="button" class="btn btn-preset waspada" data-pitch="2.8" data-roll="1.1" data-vib="12">
+              ⚠️ Pergeseran / Waspada (Δ 3.0°)
+            </button>
+            <button type="button" class="btn btn-preset bahaya" data-pitch="6.8" data-roll="-3.2" data-vib="8">
+              🚨 Obstacle / Longsor Bahaya (Δ 7.5°)
+            </button>
+            <button type="button" class="btn btn-preset reset" id="btnResetBaseline">
+              ↺ Reset ke Kondisi Normal (0°)
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- EVENT & TELEMETRY LOG TABLE -->
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2>Log Transmisi Data &amp; Riwayat Peringatan</h2>
+          <p class="muted">Hanya mencatat paket yang benar-benar ditransmisikan oleh Transmitter Module akibat perubahan kemiringan / status</p>
+        </div>
+        <button id="btnClearLogs" class="btn btn-ghost" type="button">Bersihkan Log</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Waktu</th>
+              <th>Node ID</th>
+              <th>Lokasi Sektor</th>
+              <th>Pitch / Roll</th>
+              <th>Deviasi (Δ°)</th>
+              <th>V_Supercap</th>
+              <th>Peringatan</th>
+              <th>Alasan Transmisi</th>
+            </tr>
+          </thead>
+          <tbody id="logTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
